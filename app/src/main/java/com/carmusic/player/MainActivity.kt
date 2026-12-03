@@ -103,7 +103,8 @@ private fun CategoryPanel(vm: MusicViewModel, onSettings: () -> Unit) {
             modifier = Modifier.padding(bottom = 8.dp, start = 6.dp))
         LazyColumn(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(6.dp)) {
             item { CategoryChip("🏠  בית", vm.showHome) { vm.goHome() } }
-            item { CategoryChip("הכל (${vm.allSongs.size})", !vm.showHome && vm.category == null) { vm.selectCategory(null) } }
+            item { CategoryChip("📻  שידור חי", vm.showRadio) { vm.openRadio() } }
+            item { CategoryChip("הכל (${vm.allSongs.size})", !vm.showHome && !vm.showRadio && vm.category == null) { vm.selectCategory(null) } }
             vm.groupedCategories.forEach { (group, cats) ->
                 item {
                     Text(group, color = Accent, fontSize = 14.sp, fontWeight = FontWeight.Bold,
@@ -111,7 +112,7 @@ private fun CategoryPanel(vm: MusicViewModel, onSettings: () -> Unit) {
                 }
                 items(cats) { c ->
                     val n = vm.allSongs.count { it.category == c }
-                    CategoryChip("$c ($n)", !vm.showHome && vm.category == c) { vm.selectCategory(c) }
+                    CategoryChip("$c ($n)", !vm.showHome && !vm.showRadio && vm.category == c) { vm.selectCategory(c) }
                 }
             }
         }
@@ -141,14 +142,14 @@ private fun SongPanel(vm: MusicViewModel, modifier: Modifier) {
     Column(modifier.fillMaxHeight().padding(12.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             OutlinedTextField(
-                value = vm.query, onValueChange = { vm.query = it; if (it.isNotEmpty()) vm.showHome = false },
+                value = vm.query, onValueChange = { vm.query = it; if (it.isNotEmpty()) { vm.showHome = false; vm.showRadio = false } },
                 placeholder = { Text("חיפוש שיר או זמר") },
                 leadingIcon = { Icon(Icons.Default.Search, null) },
                 trailingIcon = { if (vm.query.isNotEmpty()) IconButton({ vm.query = "" }) { Icon(Icons.Default.Close, "נקה") } },
                 singleLine = true, modifier = Modifier.weight(1f),
                 textStyle = LocalTextStyle.current.copy(fontSize = 18.sp, color = TextMain)
             )
-            if (!vm.showHome) {
+            if (!vm.showHome && !vm.showRadio) {
                 Button(onClick = { vm.playAll(false) }) { Icon(Icons.Default.PlayArrow, null); Text(" נגן הכל", fontSize = 16.sp) }
                 Button(onClick = { vm.playAll(true) }) { Icon(Icons.Default.Shuffle, null); Text(" ערבב", fontSize = 16.sp) }
             }
@@ -156,6 +157,11 @@ private fun SongPanel(vm: MusicViewModel, modifier: Modifier) {
         if (vm.loading) LinearProgressIndicator(Modifier.fillMaxWidth().padding(top = 6.dp))
         vm.errors.forEach { Text("⚠ $it", color = Color(0xFFFF8A80), fontSize = 13.sp, modifier = Modifier.padding(top = 4.dp)) }
 
+        vm.radioError?.let { Text("⚠ $it", color = Color(0xFFFF8A80), fontSize = 14.sp, modifier = Modifier.padding(top = 4.dp)) }
+        if (vm.showRadio) {
+            RadioScreen(vm)
+            return@Column
+        }
         if (vm.showHome) {
             HomeScreen(vm)
             return@Column
@@ -211,6 +217,16 @@ private fun HomeScreen(vm: MusicViewModel) {
                 }
             }
         }
+        item {
+            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                Text("שידור חי", color = TextMain, fontSize = 20.sp, fontWeight = FontWeight.Bold)
+                LazyRow(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    items(Radio.stations, key = { it.uuid }) { st ->
+                        StationCard(st, vm.currentId == "radio:${st.uuid}") { vm.playStation(st) }
+                    }
+                }
+            }
+        }
         if (sections.isEmpty()) item {
             Text(
                 if (vm.sources.isEmpty()) "אין עדיין מקורות. לחץ על ⚙ והוסף קישור מרכזי." else "אין עדיין שירים",
@@ -238,6 +254,50 @@ private fun HomeScreen(vm: MusicViewModel) {
                 }
             }
         }
+    }
+}
+
+@Composable
+private fun RadioScreen(vm: MusicViewModel) {
+    LazyColumn(Modifier.fillMaxSize().padding(top = 10.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        item {
+            Text("שידור חי", color = TextMain, fontSize = 26.sp, fontWeight = FontWeight.Bold)
+            Text("תחנות מוזיקה יהודית נבחרות", color = TextDim, fontSize = 15.sp)
+        }
+        items(Radio.stations, key = { it.uuid }) { st ->
+            val on = vm.currentId == "radio:${st.uuid}"
+            Row(
+                Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).background(if (on) Accent.copy(alpha = 0.25f) else PanelHi)
+                    .clickable { vm.playStation(st) }.padding(16.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Icon(if (on && vm.isPlaying) Icons.Default.GraphicEq else Icons.Default.Radio, null, tint = Accent, modifier = Modifier.size(34.dp))
+                Spacer(Modifier.width(14.dp))
+                Column(Modifier.weight(1f)) {
+                    Text(st.name, color = if (on) Accent else TextMain, fontSize = 20.sp, fontWeight = FontWeight.Bold)
+                    Text(st.subtitle, color = TextDim, fontSize = 15.sp)
+                }
+                Icon(Icons.Default.PlayArrow, null, tint = TextMain, modifier = Modifier.size(32.dp))
+            }
+        }
+    }
+}
+
+@Composable
+private fun StationCard(st: Station, on: Boolean, onClick: () -> Unit) {
+    Column(
+        Modifier.width(170.dp).clip(RoundedCornerShape(14.dp))
+            .background(if (on) Accent.copy(alpha = 0.25f) else PanelHi)
+            .clickable(onClick = onClick).padding(12.dp)
+    ) {
+        Box(
+            Modifier.fillMaxWidth().height(70.dp).clip(RoundedCornerShape(10.dp)).background(Panel),
+            contentAlignment = Alignment.Center
+        ) { Icon(Icons.Default.Radio, null, tint = Accent, modifier = Modifier.size(34.dp)) }
+        Spacer(Modifier.height(8.dp))
+        Text(st.name, color = if (on) Accent else TextMain, fontSize = 16.sp, fontWeight = FontWeight.Bold,
+            maxLines = 1, overflow = TextOverflow.Ellipsis)
+        Text(st.subtitle, color = TextDim, fontSize = 13.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
     }
 }
 
@@ -294,9 +354,9 @@ private fun NowPlayingBar(vm: MusicViewModel) {
         }
         Row(verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.weight(1f)) {
-                Text(song?.title ?: "לא מתנגן כרגע", color = TextMain, fontSize = 20.sp, fontWeight = FontWeight.Bold,
+                Text(song?.title ?: vm.nowTitle ?: "לא מתנגן כרגע", color = TextMain, fontSize = 20.sp, fontWeight = FontWeight.Bold,
                     maxLines = 1, overflow = TextOverflow.Ellipsis)
-                Text(listOfNotNull(song?.artist?.ifBlank { null }, if (vm.duration > 0) "${fmt(vm.position)} / ${fmt(vm.duration)}" else null)
+                Text(listOfNotNull((song?.artist ?: vm.nowArtist)?.ifBlank { null }, if (vm.duration > 0) "${fmt(vm.position)} / ${fmt(vm.duration)}" else null)
                     .joinToString("  ·  "), color = TextDim, fontSize = 15.sp, maxLines = 1)
             }
             BigButton(Icons.Default.Shuffle, "ערבוב", tint = if (vm.shuffle) Accent else TextDim) { vm.toggleShuffle() }

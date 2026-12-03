@@ -30,6 +30,13 @@ class MusicViewModel(app: Application) : AndroidViewModel(app) {
 
     var query by mutableStateOf("")
     var showHome by mutableStateOf(true)
+    var showRadio by mutableStateOf(false)
+    var nowTitle by mutableStateOf<String?>(null)
+        private set
+    var nowArtist by mutableStateOf<String?>(null)
+        private set
+    var radioError by mutableStateOf<String?>(null)
+        private set
     var recentIds by mutableStateOf(library.loadRecent())
         private set
     var playCounts by mutableStateOf(library.loadCounts())
@@ -95,7 +102,9 @@ class MusicViewModel(app: Application) : AndroidViewModel(app) {
                 override fun onIsPlayingChanged(playing: Boolean) { isPlaying = playing }
                 override fun onMediaItemTransition(item: MediaItem?, reason: Int) {
                     currentId = item?.mediaId
-                    item?.mediaId?.let {
+                    nowTitle = item?.mediaMetadata?.title?.toString()
+                    nowArtist = item?.mediaMetadata?.artist?.toString()
+                    item?.mediaId?.takeIf { !it.startsWith("radio:") }?.let {
                         library.lastSongId = it
                         val (r, c) = library.recordPlay(it)
                         recentIds = r
@@ -154,8 +163,27 @@ class MusicViewModel(app: Application) : AndroidViewModel(app) {
                 .filter { it.second.isNotEmpty() }
         }
 
-    fun selectCategory(c: String?) { category = c; showHome = false }
-    fun goHome() { showHome = true; query = "" }
+    fun selectCategory(c: String?) { category = c; showHome = false; showRadio = false }
+    fun goHome() { showHome = true; showRadio = false; query = "" }
+    fun openRadio() { showRadio = true; showHome = false; query = "" }
+
+    /** מנגן תחנת רדיו חי */
+    fun playStation(st: Station) {
+        val c = controller ?: return
+        viewModelScope.launch {
+            radioError = null
+            val url = Radio.resolve(st)
+            if (url == null) { radioError = "לא הצלחתי להתחבר ל${st.name}"; return@launch }
+            c.shuffleModeEnabled = false
+            c.setMediaItem(
+                MediaItem.Builder().setMediaId("radio:${st.uuid}").setUri(url)
+                    .setMediaMetadata(MediaMetadata.Builder().setTitle(st.name).setArtist("שידור חי · ${st.subtitle}").build())
+                    .build()
+            )
+            c.prepare()
+            c.play()
+        }
+    }
 
     /** מנגן רשימה מסוימת (שורה במסך הבית), מהשיר שנבחר או בערבוב */
     fun playList(list: List<Song>, start: Song? = null, shuffled: Boolean = false) {
