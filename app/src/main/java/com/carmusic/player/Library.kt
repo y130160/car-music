@@ -26,16 +26,25 @@ data class Source(val name: String, val url: String)
 data class LoadResult(val songs: List<Song>, val errors: List<String>)
 
 class Library(context: Context) {
+    companion object {
+        /** מקורות קבועים – מובנים באפליקציה, מתחברים לבד ואי אפשר למחוק אותם */
+        val builtIn = listOf(
+            Source("הספרייה שלי", "https://car-music.32218gk.workers.dev"),
+        )
+    }
+
     private val prefs = context.getSharedPreferences("car_music", Context.MODE_PRIVATE)
 
     // ---------- מקורות ----------
+    /** מקורות שהמשתמש הוסיף (בלי הקבועים) */
     fun loadSources(): List<Source> {
         val raw = prefs.getString("sources", null) ?: return emptyList()
         val arr = JSONArray(raw)
+        val fixed = builtIn.map { it.url.trimEnd('/') }
         return (0 until arr.length()).map {
             val o = arr.getJSONObject(it)
             Source(o.optString("name"), o.getString("url"))
-        }
+        }.filter { it.url.trimEnd('/') !in fixed }
     }
 
     fun saveSources(list: List<Source>) {

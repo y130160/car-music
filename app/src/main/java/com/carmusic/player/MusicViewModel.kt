@@ -119,11 +119,13 @@ class MusicViewModel(app: Application) : AndroidViewModel(app) {
         }, ContextCompat.getMainExecutor(ctx))
     }
 
+    /** כל המקורות: הקבועים + מה שהמשתמש הוסיף */
+    val allSources: List<Source> get() = Library.builtIn + sources
+
     fun refresh() {
-        if (sources.isEmpty()) return
         viewModelScope.launch {
             loading = true
-            val r = library.fetchAll(sources)
+            val r = library.fetchAll(allSources)
             if (r.songs.isNotEmpty() || r.errors.isEmpty()) allSongs = r.songs
             errors = r.errors
             loading = false

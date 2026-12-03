@@ -58,7 +58,7 @@ class MainActivity : ComponentActivity() {
 
 @Composable
 fun CarMusicScreen(vm: MusicViewModel) {
-    var showSettings by remember { mutableStateOf(vm.sources.isEmpty()) }
+    var showSettings by remember { mutableStateOf(false) }
 
     Column(Modifier.fillMaxSize().background(Bg)) {
         Row(Modifier.weight(1f).fillMaxWidth()) {
@@ -170,7 +170,7 @@ private fun SongPanel(vm: MusicViewModel, modifier: Modifier) {
         if (list.isEmpty() && !vm.loading) {
             Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                 Text(
-                    if (vm.sources.isEmpty()) "אין עדיין מקורות. לחץ על ⚙ והוסף קישור מרכזי." else "לא נמצאו שירים",
+                    "לא נמצאו שירים",
                     color = TextDim, fontSize = 18.sp
                 )
             }
@@ -229,7 +229,7 @@ private fun HomeScreen(vm: MusicViewModel) {
         }
         if (sections.isEmpty()) item {
             Text(
-                if (vm.sources.isEmpty()) "אין עדיין מקורות. לחץ על ⚙ והוסף קישור מרכזי." else "אין עדיין שירים",
+                "אין עדיין שירים. מעלים בדף הניהול: car-music.32218gk.workers.dev/admin",
                 color = TextDim, fontSize = 18.sp
             )
         }
@@ -397,6 +397,15 @@ private fun SourcesDialog(vm: MusicViewModel, onClose: () -> Unit) {
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Text("כל חשבון דרייב או Cloudflare = קישור מרכזי אחד.  (גרסה ${vm.appVersion})", color = TextDim, fontSize = 14.sp)
+                Library.builtIn.forEach { s ->
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Column(Modifier.weight(1f)) {
+                            Text(s.name + "  ·  קבוע", color = TextMain, fontWeight = FontWeight.Bold)
+                            Text(s.url, color = TextDim, fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        }
+                        Icon(Icons.Default.Lock, "קבוע", tint = TextDim)
+                    }
+                }
                 vm.sources.forEach { s ->
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Column(Modifier.weight(1f)) {
