@@ -12,15 +12,28 @@ android {
         applicationId = "com.carmusic.player"
         minSdk = 24
         targetSdk = 35
-        versionCode = 1
-        versionName = "1.0"
+        // מספר הגרסה מגיע מ-GitHub (מספר הבנייה) – כך האפליקציה יודעת לזהות עדכון
+        val buildNo = (project.findProperty("buildNumber") as String?)?.toIntOrNull() ?: 1
+        versionCode = buildNo
+        versionName = "1.$buildNo"
+    }
+
+    // מפתח חתימה קבוע – חובה כדי שעדכונים יותקנו מעל הגרסה הקיימת.
+    // המפתח עצמו לא נמצא במאגר: GitHub יוצר את release.jks מתוך הסוד KEYSTORE_B64.
+    val keyFile = file("release.jks")
+    signingConfigs {
+        if (keyFile.exists()) create("car") {
+            storeFile = keyFile
+            storePassword = "carmusic123"
+            keyAlias = "carmusic"
+            keyPassword = "carmusic123"
+        }
     }
 
     buildTypes {
         release {
             isMinifyEnabled = false
-            // חותם עם מפתח הדיבאג כדי שאפשר יהיה להתקין ישר ברכב בלי הגדרות נוספות
-            signingConfig = signingConfigs.getByName("debug")
+            signingConfig = if (keyFile.exists()) signingConfigs.getByName("car") else signingConfigs.getByName("debug")
         }
     }
     compileOptions {
