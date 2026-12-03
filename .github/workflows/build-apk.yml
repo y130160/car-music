@@ -2,7 +2,11 @@ name: Build APK
 
 on:
   push:
+    branches: [main]
   workflow_dispatch:
+
+permissions:
+  contents: write
 
 jobs:
   build:
@@ -16,9 +20,25 @@ jobs:
       - uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: "8.11.1"
+      - name: Signing key
+        env:
+          KEYSTORE_B64: ${{ secrets.KEYSTORE_B64 }}
+        run: |
+          if [ -z "$KEYSTORE_B64" ]; then echo "::error::חסר הסוד KEYSTORE_B64"; exit 1; fi
+          echo "$KEYSTORE_B64" | base64 -d > app/release.jks
       - name: Build
-        run: gradle assembleRelease --no-daemon --stacktrace
+        run: |
+          gradle assembleRelease --no-daemon --stacktrace -PbuildNumber=${{ github.run_number }}
+          cp app/build/outputs/apk/release/app-release.apk CarMusic-${{ github.run_number }}.apk
       - uses: actions/upload-artifact@v4
         with:
           name: CarMusic-apk
-          path: app/build/outputs/apk/release/*.apk
+          path: CarMusic-${{ github.run_number }}.apk
+      # פרסום גרסה – האפליקציה ברכב בודקת כאן אם יש עדכון
+      - uses: softprops/action-gh-release@v2
+        with:
+          tag_name: v${{ github.run_number }}
+          name: גרסה ${{ github.run_number }}
+          body: ${{ github.event.head_commit.message }}
+          files: CarMusic-${{ github.run_number }}.apk
+          make_latest: true
