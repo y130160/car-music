@@ -1,33 +1,69 @@
 /**
- * מוזיקה לרכב – סקריפט Google Drive
+ * מוזיקה לרכב – סקריפט Google Drive (גרסה 2)
  * -------------------------------------------------
  * מתקינים פעם אחת בכל חשבון Drive (script.google.com → פרויקט חדש).
  * 1. מדביקים את כל הקוד הזה.
- * 2. מחליפים את ROOT_FOLDER_ID במזהה של התיקייה הראשית (MyCarMusic).
- * 3. מריצים פעם אחת את הפונקציה setup (מהתפריט למעלה → Run) ומאשרים הרשאות.
- *    היא משתפת את התיקייה ל"כל מי שקיבל קישור" ובודקת שהכל תקין.
+ * 2. ROOT_FOLDER_ID: "root" = כל "האחסון שלי", או מזהה של תיקייה מסוימת.
+ * 3. מריצים פעם אחת את setup (Run) ומאשרים הרשאות.
  * 4. Deploy → New deployment → Web app → Execute as: Me, Who has access: Anyone.
- * 5. את הקישור שמתקבל (Web app URL) מוסיפים באפליקציה ברכב.
+ * 5. את ה-Web app URL מוסיפים באפליקציה ברכב.
  *
- * מבנה התיקיות:
- *   MyCarMusic/
- *     חסידי/   אברהם פריד - ניגון שמחה.mp3
- *     מזרחי/   ...
- *     שקט/     תתי-תיקיות מותרות – הקטגוריה היא תמיד התיקייה העליונה
- *   קובץ שיושב ישר ב-MyCarMusic יקבל קטגוריה "כללי".
- *
- * שם קובץ בפורמט "אמן - שם שיר.mp3" מתפצל אוטומטית לאמן ולשם שיר.
+ * מבנה שנתמך:
+ *   זמר/אלבום/שיר.mp3      ← הזמר משם התיקייה, הקטגוריה לפי שם האלבום (אם מתאים), אחרת DEFAULT_CATEGORY
+ *   קטגוריה/שיר.mp3        ← תיקייה בשם של קטגוריה (חסידי, שבת, חנוכה...) = הקטגוריה
+ *   שם קובץ "זמר - שיר.mp3" ← מפוצל לזמר ושיר. מספרי רצועה בתחילת השם מוסרים.
  */
 
-var ROOT_FOLDER_ID = "YOUR_FOLDER_ID_HERE";
-
-// שם קצר לחשבון הזה (יופיע באפליקציה כמקור). אפשר להשאיר ריק.
-var SOURCE_NAME = "דרייב 1";
-
-// כמה דקות לשמור את הרשימה בזיכרון לפני סריקה מחדש (מאיץ את הטעינה ברכב)
+var ROOT_FOLDER_ID = "root";
+var SOURCE_NAME = "דרייב";
+var DEFAULT_CATEGORY = "חסידי";
 var CACHE_MINUTES = 10;
 
-var AUDIO_EXT = /\.(mp3|m4a|aac|wav|flac|ogg|opus)$/i;
+var AUDIO_EXT = /\.(mp3|m4a|aac|wav|flac|ogg|opus|wma)$/i;
+
+// שמות קטגוריות שהאפליקציה מכירה (כולל כתיבים שונים)
+var KNOWN = [
+  ["מלווה מלכה", ["מלווה מלכה", "מלוה מלכה"]],
+  ["שבת", ["שבת", "זמירות"]],
+  ["ראש חודש", ["ראש חודש"]],
+  ["חזנות", ["חזנות", "חזן"]],
+  ["חנוכה", ["חנוכה"]],
+  ["טו בשבט", ["טו בשבט"]],
+  ["פורים", ["פורים"]],
+  ["פסח", ["פסח", "הגדה"]],
+  ["לג בעומר", ["לג בעומר", "מירון"]],
+  ["שבועות", ["שבועות"]],
+  ["תשעה באב", ["תשעה באב", "קינות"]],
+  ["ימים נוראים", ["ימים נוראים", "ראש השנה", "יום כיפור", "יום הכיפורים", "אבינו מלכנו", "ונתנה תוקף"]],
+  ["סליחות", ["סליחות"]],
+  ["סוכות", ["סוכות", "שמחת בית השואבה"]],
+  ["שמחת תורה", ["שמחת תורה"]],
+  ["חתונות", ["חתונה", "חתונות", "שמחות"]],
+  ["אקפלה", ["אקפלה", "ווקאלי", "ספירה"]],
+  ["ילדים", ["ילדים"]],
+  ["אידיש", ["אידיש", "אידישע"]],
+  ["רגוע", ["רגוע", "נעימות"]],
+  ["קצבי", ["קצבי", "רקודים", "ריקודים"]],
+  ["חסידי", ["חסידי", "ניגונים", "ניגוני"]],
+  ["מזרחי", ["מזרחי"]],
+  ["קרליבך", ["קרליבך"]],
+  ["אינסטרומנטלי", ["אינסטרומנטלי"]],
+  ["שיעורים", ["שיעורים", "שיעור"]]
+];
+
+function norm_(s) { return String(s).replace(/["'״׳`]/g, "").replace(/\s+/g, " ").trim(); }
+
+/** מחזיר קטגוריה אם שם התיקייה/האלבום מתאים, אחרת null */
+function matchCategory_(name) {
+  var n = norm_(name);
+  for (var i = 0; i < KNOWN.length; i++) {
+    var words = KNOWN[i][1];
+    for (var j = 0; j < words.length; j++) {
+      if (n === norm_(words[j]) || n.indexOf(norm_(words[j])) !== -1) return KNOWN[i][0];
+    }
+  }
+  return null;
+}
 
 function doGet(e) {
   var refresh = e && e.parameter && e.parameter.refresh === "1";
@@ -39,55 +75,83 @@ function doGet(e) {
   return ContentService.createTextOutput(json).setMimeType(ContentService.MimeType.JSON);
 }
 
+function rootFolder_() {
+  return ROOT_FOLDER_ID === "root" ? DriveApp.getRootFolder() : DriveApp.getFolderById(ROOT_FOLDER_ID);
+}
+
 function scanAll_() {
-  var root = DriveApp.getFolderById(ROOT_FOLDER_ID);
+  var root = rootFolder_();
   var songs = [];
-  addFiles_(root, "כללי", songs);
-  var subs = root.getFolders();
-  while (subs.hasNext()) {
-    var folder = subs.next();
-    walk_(folder, folder.getName(), songs);
+  addFiles_(root, { artist: "", category: "כללי", album: "" }, songs);
+  var tops = root.getFolders();
+  while (tops.hasNext()) {
+    var top = tops.next();
+    ensureShared_(top);
+    var cat = matchCategory_(top.getName());
+    // תיקייה עליונה בשם קטגוריה → קטגוריה; אחרת → שם זמר
+    var ctx = cat ? { artist: "", category: cat, album: "" } : { artist: top.getName(), category: DEFAULT_CATEGORY, album: "" };
+    walk_(top, ctx, songs, 0);
   }
   songs.sort(function (a, b) {
-    return (a.category + a.artist + a.title).localeCompare(b.category + b.artist + b.title, "he");
+    return (a.category + a.artist + a.album + a.title).localeCompare(b.category + b.artist + b.album + b.title, "he");
   });
   return songs;
 }
 
-// סורק תיקייה וכל מה שמתחתיה; הקטגוריה נשארת של התיקייה העליונה
-function walk_(folder, category, songs) {
-  addFiles_(folder, category, songs);
+function walk_(folder, ctx, songs, depth) {
+  addFiles_(folder, ctx, songs);
   var subs = folder.getFolders();
-  while (subs.hasNext()) walk_(subs.next(), category, songs);
+  while (subs.hasNext()) {
+    var sub = subs.next();
+    var name = sub.getName();
+    var cat = matchCategory_(name);
+    walk_(sub, {
+      artist: ctx.artist,
+      category: cat || ctx.category,
+      album: depth === 0 ? name : ctx.album
+    }, songs, depth + 1);
+  }
 }
 
-function addFiles_(folder, category, songs) {
+function addFiles_(folder, ctx, songs) {
   var files = folder.getFiles();
   while (files.hasNext()) {
     var f = files.next();
     var name = f.getName();
     if (!AUDIO_EXT.test(name) && String(f.getMimeType()).indexOf("audio/") !== 0) continue;
-    var raw = name.replace(/\.[^/.]+$/, "");
-    var artist = "";
+    var raw = name.replace(/\.[^/.]+$/, "")
+      .replace(/^\s*\d{1,3}\s*[-._)]*\s*/, "")   // מספר רצועה בתחילת השם
+      .replace(/_/g, " ").trim();
+    var artist = ctx.artist;
     var title = raw;
     var dash = raw.indexOf(" - ");
-    if (dash > 0) {
-      artist = raw.substring(0, dash).trim();
-      title = raw.substring(dash + 3).trim();
+    if (dash > 0 && !/^\d+$/.test(raw.substring(0, dash).trim())) {
+      var left = raw.substring(0, dash).trim(), right = raw.substring(dash + 3).trim();
+      if (!artist) { artist = left; title = right; }
+      else if (norm_(left) === norm_(artist)) { title = right; }
     }
     songs.push({
       id: "gd:" + f.getId(),
-      title: title,
+      title: title || name,
       artist: artist,
-      category: category,
+      album: ctx.album,
+      category: ctx.category,
       source: SOURCE_NAME,
-      // כתובת הורדה ישירה שמדלגת על מסך "בדיקת וירוסים" של גוגל בקבצים גדולים
       url: "https://drive.usercontent.google.com/download?id=" + f.getId() + "&export=download&confirm=t"
     });
   }
 }
 
-// ---- זיכרון מטמון (מחולק לחתיכות כי לגוגל יש מגבלה של 100KB לערך) ----
+/** משתף תיקייה ל"כל מי שקיבל קישור" (צפייה) כדי שהרכב יוכל לנגן */
+function ensureShared_(folder) {
+  try {
+    if (folder.getSharingAccess() !== DriveApp.Access.ANYONE_WITH_LINK) {
+      folder.setSharing(DriveApp.Access.ANYONE_WITH_LINK, DriveApp.Permission.VIEW);
+    }
+  } catch (err) { /* אם אין הרשאה – מדלגים */ }
+}
+
+// ---- מטמון ----
 function readCache_() {
   var c = CacheService.getScriptCache();
   var n = Number(c.get("n") || 0);
@@ -108,15 +172,15 @@ function writeCache_(json) {
   var size = 90000, map = {}, n = 0;
   for (var i = 0; i < json.length; i += size) map["p" + n++] = json.substring(i, i + size);
   map.n = String(n);
-  try { c.putAll(map, CACHE_MINUTES * 60); } catch (err) { /* רשימה ענקית – פשוט בלי מטמון */ }
+  try { c.putAll(map, CACHE_MINUTES * 60); } catch (err) { }
 }
 
-/** מריצים פעם אחת אחרי ההדבקה: משתף את התיקייה ובודק כמה שירים נמצאו */
+/** מריצים פעם אחת: משתף את התיקיות ובודק כמה שירים נמצאו */
 function setup() {
-  var root = DriveApp.getFolderById(ROOT_FOLDER_ID);
-  root.setSharing(DriveApp.Access.ANYONE_WITH_LINK, DriveApp.Permission.VIEW);
   CacheService.getScriptCache().remove("n");
   var songs = scanAll_();
-  Logger.log("התיקייה '" + root.getName() + "' משותפת. נמצאו " + songs.length + " שירים.");
+  var cats = {};
+  songs.forEach(function (s) { cats[s.category] = (cats[s.category] || 0) + 1; });
+  Logger.log("נמצאו " + songs.length + " שירים. לפי קטגוריה: " + JSON.stringify(cats));
   if (songs.length) Logger.log("דוגמה: " + JSON.stringify(songs[0]));
 }

@@ -1,0 +1,254 @@
+<!DOCTYPE html>
+<html lang="he" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>מוזיקה לרכב – ניהול שירים</title>
+<style>
+  :root { --bg:#14121F; --panel:#1E1B2E; --hi:#2A2640; --accent:#F5B841; --text:#F2F0F7; --dim:#9C97B3; --bad:#FF8A80; --ok:#7CD992; }
+  * { box-sizing: border-box; }
+  body { margin:0; background:var(--bg); color:var(--text); font-family: system-ui, "Segoe UI", Arial, sans-serif; }
+  header { padding:16px 20px; background:var(--panel); display:flex; align-items:center; gap:12px; flex-wrap:wrap; }
+  header h1 { margin:0; font-size:22px; color:var(--accent); flex:1; }
+  main { max-width:1100px; margin:0 auto; padding:16px; }
+  .card { background:var(--panel); border-radius:14px; padding:16px; margin-bottom:16px; }
+  input, select, button { font: inherit; border-radius:10px; border:1px solid #3a3555; background:var(--hi); color:var(--text); padding:9px 12px; }
+  button { cursor:pointer; background:var(--accent); color:var(--bg); border:none; font-weight:700; }
+  button.ghost { background:var(--hi); color:var(--text); border:1px solid #3a3555; font-weight:400; }
+  button:disabled { opacity:.5; cursor:default; }
+  .drop { border:2px dashed #4a4470; border-radius:14px; padding:28px; text-align:center; color:var(--dim); }
+  .drop.over { border-color:var(--accent); color:var(--text); background:#221f35; }
+  .row { display:grid; grid-template-columns: 1.4fr 1fr 150px 90px 32px; gap:8px; align-items:center; padding:6px 0; border-bottom:1px solid #2c2843; }
+  .row input, .row select { width:100%; padding:7px 9px; }
+  .muted { color:var(--dim); font-size:14px; }
+  .bar { height:6px; background:#2c2843; border-radius:4px; overflow:hidden; }
+  .bar > div { height:100%; width:0; background:var(--accent); transition: width .2s; }
+  .status-ok { color:var(--ok); } .status-bad { color:var(--bad); }
+  .tools { display:flex; gap:8px; flex-wrap:wrap; align-items:center; margin:10px 0; }
+  details { background:var(--hi); border-radius:10px; margin:6px 0; padding:6px 12px; }
+  summary { cursor:pointer; font-weight:700; padding:4px 0; }
+  .song { display:flex; gap:8px; align-items:center; padding:5px 0; border-top:1px solid #34304d; font-size:15px; }
+  .song span { flex:1; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+  .song select { padding:4px 6px; font-size:13px; }
+  .x { background:transparent; color:var(--bad); border:none; font-size:18px; padding:0 6px; }
+  #login { max-width:420px; margin:60px auto; }
+  .hidden { display:none !important; }
+</style>
+</head>
+<body>
+<header>
+  <h1>🎵 מוזיקה לרכב – ניהול שירים</h1>
+  <span id="total" class="muted"></span>
+  <button class="ghost hidden" id="logout">יציאה</button>
+</header>
+
+<div id="login" class="card">
+  <h2 style="margin-top:0">כניסה</h2>
+  <p class="muted">הסיסמה שהגדרת ב-Cloudflare (ADMIN_PASSWORD).</p>
+  <div class="tools"><input id="pw" type="password" placeholder="סיסמה" style="flex:1"><button id="loginBtn">כניסה</button></div>
+  <div id="loginErr" class="status-bad"></div>
+</div>
+
+<main id="app" class="hidden">
+  <section class="card">
+    <h2 style="margin-top:0">העלאת שירים</h2>
+    <div id="drop" class="drop">
+      <div style="font-size:18px">גוררים לכאן שירים או תיקיות שלמות</div>
+      <div class="muted" style="margin:8px 0">תיקייה בשם זמר ← הזמר נקבע לבד. אלבום בשם "חנוכה", "מלווה מלכה" וכו' ← הקטגוריה נקבעת לבד.</div>
+      <div class="tools" style="justify-content:center">
+        <button class="ghost" id="pickFiles">בחירת שירים</button>
+        <button class="ghost" id="pickFolder">בחירת תיקייה</button>
+      </div>
+      <input id="fileInput" type="file" accept="audio/*,.mp3,.m4a,.wav,.flac,.ogg,.aac" multiple hidden>
+      <input id="folderInput" type="file" webkitdirectory multiple hidden>
+    </div>
+
+    <div id="queueBox" class="hidden">
+      <div class="tools">
+        <span class="muted">לכולם:</span>
+        <input id="allArtist" placeholder="זמר לכל השירים (לא חובה)">
+        <select id="allCat"></select>
+        <button class="ghost" id="applyAll">החל על כולם</button>
+        <span style="flex:1"></span>
+        <button id="uploadBtn">⬆ העלאה</button>
+        <button class="ghost" id="clearBtn">ניקוי</button>
+      </div>
+      <div class="row muted" style="border:none"><div>שם השיר</div><div>זמר</div><div>קטגוריה</div><div>מצב</div><div></div></div>
+      <div id="queue"></div>
+    </div>
+  </section>
+
+  <section class="card">
+    <div class="tools" style="margin-top:0">
+      <h2 style="margin:0; flex:1">השירים ברכב</h2>
+      <input id="search" placeholder="חיפוש">
+      <button class="ghost" id="reload">רענון</button>
+    </div>
+    <div id="library" class="muted">טוען...</div>
+  </section>
+</main>
+
+<script>
+const CATS = ["חסידי","קצבי","אידיש","אקפלה","רגוע","חתונות","מזרחי","קרליבך","אינסטרומנטלי",
+  "שבת","מלווה מלכה","ראש חודש","חזנות",
+  "חנוכה","טו בשבט","פורים","פסח","לג בעומר","שבועות","תשעה באב","ימים נוראים","סליחות","סוכות","שמחת תורה",
+  "ילדים","שיעורים","כללי"];
+const KNOWN = [
+  ["מלווה מלכה",["מלווה מלכה","מלוה מלכה"]],["שבת",["שבת","זמירות"]],["ראש חודש",["ראש חודש"]],["חזנות",["חזנות","חזן"]],
+  ["חנוכה",["חנוכה"]],["טו בשבט",["טו בשבט"]],["פורים",["פורים"]],["פסח",["פסח","הגדה"]],["לג בעומר",["לג בעומר","מירון"]],
+  ["שבועות",["שבועות"]],["תשעה באב",["תשעה באב","קינות"]],
+  ["ימים נוראים",["ימים נוראים","ראש השנה","יום כיפור","יום הכיפורים","אבינו מלכנו","ונתנה תוקף"]],["סליחות",["סליחות"]],
+  ["סוכות",["סוכות","שמחת בית השואבה"]],["שמחת תורה",["שמחת תורה"]],["חתונות",["חתונה","חתונות","שמחות"]],
+  ["אקפלה",["אקפלה","ווקאלי","ספירה"]],["ילדים",["ילדים"]],["אידיש",["אידיש","אידישע"]],["רגוע",["רגוע","נעימות"]],
+  ["קצבי",["קצבי","רקודים","ריקודים"]],["חסידי",["חסידי","ניגונים","ניגוני"]],["מזרחי",["מזרחי"]],["קרליבך",["קרליבך"]],
+  ["אינסטרומנטלי",["אינסטרומנטלי"]],["שיעורים",["שיעורים","שיעור"]]];
+const AUDIO = /\.(mp3|m4a|aac|wav|flac|ogg|opus|wma)$/i;
+const norm = s => String(s).replace(/["'״׳`]/g,"").replace(/\s+/g," ").trim();
+function matchCat(name){ const n=norm(name); for(const [c,ws] of KNOWN) for(const w of ws) if(n.includes(norm(w))) return c; return null; }
+const $ = id => document.getElementById(id);
+let PW = localStorage.getItem("cm_pw") || "";
+let queue = [];
+let library = [];
+
+function catSelect(val){ const s=document.createElement("select"); for(const c of CATS){ const o=document.createElement("option"); o.value=o.textContent=c; if(c===val) o.selected=true; s.appendChild(o);} return s; }
+$("allCat").replaceWith(Object.assign(catSelect("חסידי"),{id:"allCat"}));
+
+async function api(path, opts={}){
+  opts.headers = Object.assign({"X-Admin-Key": PW}, opts.headers||{});
+  const r = await fetch(path, opts);
+  if (r.status === 401) { showLogin("סיסמה שגויה"); throw new Error("401"); }
+  if (!r.ok) throw new Error(await r.text());
+  return r.headers.get("content-type")?.includes("json") ? r.json() : r.text();
+}
+function showLogin(err){ $("login").classList.remove("hidden"); $("app").classList.add("hidden"); $("logout").classList.add("hidden"); $("loginErr").textContent = err||""; }
+async function tryLogin(){
+  try { await api("/api/list"); localStorage.setItem("cm_pw", PW);
+    $("login").classList.add("hidden"); $("app").classList.remove("hidden"); $("logout").classList.remove("hidden"); loadLibrary();
+  } catch(e){ if(e.message!=="401") showLogin("שגיאה: "+e.message); }
+}
+$("loginBtn").onclick = () => { PW = $("pw").value; tryLogin(); };
+$("pw").onkeydown = e => { if(e.key==="Enter") $("loginBtn").click(); };
+$("logout").onclick = () => { localStorage.removeItem("cm_pw"); PW=""; showLogin(); };
+
+// ---------- הוספת קבצים לתור ----------
+function parseFile(file, relPath){
+  const parts = (relPath || file.name).split("/");
+  const fname = parts.pop();
+  const ext = (fname.match(/\.[^.]+$/)||[".mp3"])[0];
+  let raw = fname.replace(/\.[^.]+$/,"").replace(/^\s*\d{1,3}\s*[-._)]*\s*/,"").replace(/_/g," ").trim();
+  let artist = "", cat = null;
+  // תיקיות: הראשונה = זמר (אם היא לא שם קטגוריה), השאר = אלבומים שאולי מרמזים על קטגוריה
+  parts.forEach((p,i) => { const c = matchCat(p); if (c) cat = c; else if (i===0) artist = p; });
+  const d = raw.indexOf(" - ");
+  if (d > 0 && !/^\d+$/.test(raw.slice(0,d).trim())) {
+    const left = raw.slice(0,d).trim(), right = raw.slice(d+3).trim();
+    if (!artist) { artist = left; raw = right; } else if (norm(left)===norm(artist)) raw = right;
+  }
+  cat = cat || matchCat(raw) || $("allCat").value || "חסידי";
+  return { file, ext, title: raw || fname, artist, cat, status: "" };
+}
+function addFiles(list){
+  for (const {file, path} of list) if (AUDIO.test(file.name)) queue.push(parseFile(file, path));
+  renderQueue();
+}
+$("pickFiles").onclick = () => $("fileInput").click();
+$("pickFolder").onclick = () => $("folderInput").click();
+$("fileInput").onchange = e => { addFiles([...e.target.files].map(f=>({file:f, path:f.name}))); e.target.value=""; };
+$("folderInput").onchange = e => { addFiles([...e.target.files].map(f=>({file:f, path:f.webkitRelativePath||f.name}))); e.target.value=""; };
+
+const drop = $("drop");
+drop.ondragover = e => { e.preventDefault(); drop.classList.add("over"); };
+drop.ondragleave = () => drop.classList.remove("over");
+drop.ondrop = async e => {
+  e.preventDefault(); drop.classList.remove("over");
+  const out = [];
+  const walk = (entry, path) => new Promise(res => {
+    if (entry.isFile) entry.file(f => { out.push({file:f, path: path + f.name}); res(); });
+    else if (entry.isDirectory) { const r = entry.createReader(); const all=[];
+      const read = () => r.readEntries(async ents => { if(!ents.length){ for(const en of all) await walk(en, path + entry.name + "/"); res(); } else { all.push(...ents); read(); } });
+      read(); } else res();
+  });
+  const items = [...e.dataTransfer.items].map(i => i.webkitGetAsEntry && i.webkitGetAsEntry()).filter(Boolean);
+  if (items.length) { for (const it of items) await walk(it, ""); addFiles(out); }
+  else addFiles([...e.dataTransfer.files].map(f=>({file:f, path:f.name})));
+};
+
+function renderQueue(){
+  $("queueBox").classList.toggle("hidden", queue.length===0);
+  const box = $("queue"); box.innerHTML = "";
+  queue.forEach((q, i) => {
+    const row = document.createElement("div"); row.className = "row";
+    const t = Object.assign(document.createElement("input"), {value:q.title}); t.oninput = () => q.title = t.value;
+    const a = Object.assign(document.createElement("input"), {value:q.artist, placeholder:"זמר"}); a.oninput = () => q.artist = a.value;
+    const c = catSelect(q.cat); c.onchange = () => q.cat = c.value;
+    const st = document.createElement("div");
+    if (q.status === "ok") st.innerHTML = '<span class="status-ok">✓ הועלה</span>';
+    else if (q.status.startsWith("err")) st.innerHTML = '<span class="status-bad">✗ שגיאה</span>';
+    else if (q.status === "up") st.innerHTML = '<div class="bar"><div style="width:'+(q.pct||0)+'%"></div></div>';
+    else st.innerHTML = '<span class="muted">'+(q.file.size/1048576).toFixed(1)+'MB</span>';
+    const x = Object.assign(document.createElement("button"), {className:"x", textContent:"✕", title:"הסר"}); x.onclick = () => { queue.splice(i,1); renderQueue(); };
+    row.append(t,a,c,st,x); box.appendChild(row);
+  });
+}
+$("applyAll").onclick = () => { const a=$("allArtist").value.trim(), c=$("allCat").value; queue.forEach(q => { if(a) q.artist=a; q.cat=c; }); renderQueue(); };
+$("clearBtn").onclick = () => { queue = []; renderQueue(); };
+
+function safe(s){ return String(s).replace(/[\/\\]/g,"-").replace(/\s+/g," ").trim(); }
+function keyFor(q){ const name = (q.artist ? safe(q.artist)+" - " : "") + safe(q.title); return safe(q.cat)+"/"+name+q.ext.toLowerCase(); }
+
+function uploadOne(q){
+  return new Promise(res => {
+    const xhr = new XMLHttpRequest();
+    xhr.open("PUT", "/api/upload?key=" + encodeURIComponent(keyFor(q)));
+    xhr.setRequestHeader("X-Admin-Key", PW);
+    xhr.setRequestHeader("Content-Type", q.file.type || "audio/mpeg");
+    xhr.upload.onprogress = e => { if (e.lengthComputable) { q.pct = Math.round(e.loaded*100/e.total); renderQueue(); } };
+    xhr.onload = () => { q.status = xhr.status===200 ? "ok" : "err:"+xhr.status; renderQueue(); res(); };
+    xhr.onerror = () => { q.status = "err:net"; renderQueue(); res(); };
+    q.status = "up"; q.pct = 0; renderQueue();
+    xhr.send(q.file);
+  });
+}
+$("uploadBtn").onclick = async () => {
+  $("uploadBtn").disabled = true;
+  const todo = queue.filter(q => q.status !== "ok");
+  for (let i = 0; i < todo.length; i += 3) await Promise.all(todo.slice(i, i+3).map(uploadOne)); // 3 במקביל
+  $("uploadBtn").disabled = false;
+  loadLibrary();
+};
+
+// ---------- הספרייה ----------
+async function loadLibrary(){
+  try { library = await api("/api/list"); renderLibrary(); } catch(e) { $("library").textContent = "שגיאה בטעינה"; }
+}
+function renderLibrary(){
+  const q = norm($("search").value).toLowerCase();
+  const items = library.filter(o => !q || norm(o.key).toLowerCase().includes(q));
+  $("total").textContent = library.length + " שירים · " + (library.reduce((s,o)=>s+o.size,0)/1073741824).toFixed(2) + "GB מתוך 10GB";
+  const groups = {};
+  items.forEach(o => { const p=o.key.split("/"); const c = p.length>1 ? p[0] : "כללי"; (groups[c]=groups[c]||[]).push(o); });
+  const box = $("library"); box.innerHTML = items.length ? "" : "אין שירים";
+  Object.keys(groups).sort((a,b)=>a.localeCompare(b,"he")).forEach(c => {
+    const d = document.createElement("details"); if (q) d.open = true;
+    d.innerHTML = "<summary>"+c+" ("+groups[c].length+")</summary>";
+    groups[c].forEach(o => {
+      const r = document.createElement("div"); r.className = "song";
+      const name = o.key.split("/").pop().replace(/\.[^.]+$/,"");
+      const s = document.createElement("span"); s.textContent = name;
+      const sel = catSelect(c); sel.title = "העברה לקטגוריה";
+      sel.onchange = async () => { const to = safe(sel.value)+"/"+o.key.split("/").pop();
+        await api("/api/move", {method:"POST", headers:{"Content-Type":"application/json"}, body: JSON.stringify({from:o.key, to})}); loadLibrary(); };
+      const x = Object.assign(document.createElement("button"), {className:"x", textContent:"🗑", title:"מחיקה"});
+      x.onclick = async () => { if (!confirm("למחוק את \""+name+"\"?")) return; await api("/api/file?key="+encodeURIComponent(o.key), {method:"DELETE"}); loadLibrary(); };
+      r.append(s, sel, x); d.appendChild(r);
+    });
+    box.appendChild(d);
+  });
+}
+$("search").oninput = renderLibrary;
+$("reload").onclick = loadLibrary;
+
+if (PW) tryLogin(); else showLogin();
+</script>
+</body>
+</html>
