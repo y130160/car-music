@@ -97,6 +97,8 @@ private fun CategoryPanel(vm: MusicViewModel, onSettings: () -> Unit) {
         verticalArrangement = Arrangement.spacedBy(6.dp)
     ) {
         Text("מוזיקה לרכב", color = Accent, fontSize = 22.sp, fontWeight = FontWeight.Bold,
+            modifier = Modifier.padding(start = 6.dp))
+        Text("גרסה ${vm.appVersion} ✓", color = TextDim, fontSize = 14.sp,
             modifier = Modifier.padding(bottom = 8.dp, start = 6.dp))
         LazyColumn(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(6.dp)) {
             item { CategoryChip("הכל (${vm.allSongs.size})", vm.category == null) { vm.category = null } }
