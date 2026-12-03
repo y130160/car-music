@@ -1,0 +1,173 @@
+package com.carmusic.player
+
+import android.app.Application
+import android.content.ComponentName
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import androidx.core.content.ContextCompat
+import androidx.lifecycle.AndroidViewModel
+import androidx.lifecycle.viewModelScope
+import androidx.media3.common.MediaItem
+import androidx.media3.common.MediaMetadata
+import androidx.media3.common.Player
+import androidx.media3.session.MediaController
+import androidx.media3.session.SessionToken
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
+
+class MusicViewModel(app: Application) : AndroidViewModel(app) {
+    private val library = Library(app)
+
+    var sources by mutableStateOf(library.loadSources())
+        private set
+    var allSongs by mutableStateOf(library.loadCachedSongs())
+        private set
+    var loading by mutableStateOf(false)
+        private set
+    var errors by mutableStateOf<List<String>>(emptyList())
+        private set
+
+    var query by mutableStateOf("")
+    var category by mutableStateOf<String?>(null)
+
+    // מצב הנגן
+    var isPlaying by mutableStateOf(false)
+        private set
+    var currentId by mutableStateOf<String?>(null)
+        private set
+    var shuffle by mutableStateOf(false)
+        private set
+    var position by mutableStateOf(0L)
+        private set
+    var duration by mutableStateOf(0L)
+        private set
+
+    private var controller: MediaController? = null
+
+    val categories: List<String> get() = allSongs.map { it.category }.distinct().sortedWith(compareBy<String>({ it == "כללי" }, { it }))
+
+    val filtered: List<Song>
+        get() {
+            val q = query.trim()
+            return allSongs.filter { s ->
+                (category == null || s.category == category) &&
+                    (q.isEmpty() || s.title.contains(q, true) || s.artist.contains(q, true))
+            }
+        }
+
+    val current: Song? get() = allSongs.firstOrNull { it.id == currentId }
+
+    init {
+        connectPlayer()
+        refresh()
+        viewModelScope.launch {
+            while (true) {
+                controller?.let { position = it.currentPosition; duration = it.duration.coerceAtLeast(0) }
+                delay(500)
+            }
+        }
+    }
+
+    private fun connectPlayer() {
+        val ctx = getApplication<Application>()
+        val token = SessionToken(ctx, ComponentName(ctx, PlaybackService::class.java))
+        val future = MediaController.Builder(ctx, token).buildAsync()
+        future.addListener({
+            val c = runCatching { future.get() }.getOrNull() ?: return@addListener
+            controller = c
+            c.addListener(object : Player.Listener {
+                override fun onIsPlayingChanged(playing: Boolean) { isPlaying = playing }
+                override fun onMediaItemTransition(item: MediaItem?, reason: Int) {
+                    currentId = item?.mediaId
+                    item?.mediaId?.let { library.lastSongId = it }
+                }
+                override fun onShuffleModeEnabledChanged(enabled: Boolean) { shuffle = enabled }
+            })
+            isPlaying = c.isPlaying
+            currentId = c.currentMediaItem?.mediaId ?: library.lastSongId
+            shuffle = c.shuffleModeEnabled
+        }, ContextCompat.getMainExecutor(ctx))
+    }
+
+    fun refresh() {
+        if (sources.isEmpty()) return
+        viewModelScope.launch {
+            loading = true
+            val r = library.fetchAll(sources)
+            if (r.songs.isNotEmpty() || r.errors.isEmpty()) allSongs = r.songs
+            errors = r.errors
+            loading = false
+        }
+    }
+
+    fun addSource(name: String, url: String) {
+        val u = url.trim()
+        if (!u.startsWith("http")) return
+        sources = sources + Source(name.trim().ifBlank { "מקור ${sources.size + 1}" }, u)
+        library.saveSources(sources)
+        refresh()
+    }
+
+    fun removeSource(s: Source) {
+        sources = sources - s
+        library.saveSources(sources)
+        allSongs = allSongs.filter { it.source != s.name }
+        refresh()
+    }
+
+    /** מנגן שיר מתוך הרשימה המסוננת הנוכחית; כל הרשימה נכנסת לתור */
+    fun play(song: Song) {
+        val c = controller ?: return
+        val list = filtered
+        val index = list.indexOfFirst { it.id == song.id }.coerceAtLeast(0)
+        c.setMediaItems(list.map { it.toMediaItem() }, index, 0L)
+        c.prepare()
+        c.play()
+    }
+
+    fun playAll(shuffled: Boolean) {
+        val c = controller ?: return
+        val list = filtered
+        if (list.isEmpty()) return
+        c.shuffleModeEnabled = shuffled
+        val start = if (shuffled) list.indices.random() else 0
+        c.setMediaItems(list.map { it.toMediaItem() }, start, 0L)
+        c.prepare()
+        c.play()
+    }
+
+    fun togglePlay() {
+        val c = controller ?: return
+        if (c.mediaItemCount == 0) {
+            // אחרי הפעלה מחדש של הרכב – ממשיכים מהשיר האחרון
+            val last = allSongs.firstOrNull { it.id == library.lastSongId } ?: filtered.firstOrNull() ?: return
+            play(last); return
+        }
+        if (c.isPlaying) c.pause() else { if (c.playbackState == Player.STATE_IDLE) c.prepare(); c.play() }
+    }
+
+    fun next() { controller?.seekToNextMediaItem() }
+    fun previous() { controller?.seekToPreviousMediaItem() }
+    fun seekTo(ms: Long) { controller?.seekTo(ms) }
+    fun toggleShuffle() { controller?.let { it.shuffleModeEnabled = !it.shuffleModeEnabled } }
+
+    override fun onCleared() {
+        controller?.release()
+        super.onCleared()
+    }
+}
+
+private fun Song.toMediaItem(): MediaItem = MediaItem.Builder()
+    .setMediaId(id)
+    .setUri(url)
+    .setMediaMetadata(
+        MediaMetadata.Builder()
+            .setTitle(title)
+            .setArtist(artist.ifBlank { null })
+            .setAlbumTitle(category)
+            .setIsPlayable(true)
+            .setIsBrowsable(false)
+            .build()
+    )
+    .build()
