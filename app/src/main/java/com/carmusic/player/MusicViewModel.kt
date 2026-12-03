@@ -45,6 +45,15 @@ class MusicViewModel(app: Application) : AndroidViewModel(app) {
 
     private var controller: MediaController? = null
 
+    // עדכון אוטומטי
+    var update by mutableStateOf<Updater.Update?>(null)
+        private set
+    var updateProgress by mutableStateOf<Float?>(null)
+        private set
+    var updateError by mutableStateOf<String?>(null)
+        private set
+    val appVersion: Int = Updater.currentVersion(app)
+
     val categories: List<String> get() = allSongs.map { it.category }.distinct().sortedWith(compareBy<String>({ it == "כללי" }, { it }))
 
     val filtered: List<Song>
@@ -61,6 +70,7 @@ class MusicViewModel(app: Application) : AndroidViewModel(app) {
     init {
         connectPlayer()
         refresh()
+        viewModelScope.launch { update = Updater.check(getApplication()) }
         viewModelScope.launch {
             while (true) {
                 controller?.let { position = it.currentPosition; duration = it.duration.coerceAtLeast(0) }
@@ -146,6 +156,27 @@ class MusicViewModel(app: Application) : AndroidViewModel(app) {
         }
         if (c.isPlaying) c.pause() else { if (c.playbackState == Player.STATE_IDLE) c.prepare(); c.play() }
     }
+
+    fun installUpdate() {
+        val u = update ?: return
+        val ctx = getApplication<Application>()
+        if (!Updater.canInstall(ctx)) {
+            // פעם ראשונה בלבד: אנדרואיד מבקש לאשר לאפליקציה להתקין עדכונים
+            Updater.openInstallPermission(ctx)
+            return
+        }
+        viewModelScope.launch {
+            updateError = null
+            updateProgress = 0f
+            runCatching {
+                val apk = Updater.download(ctx, u) { updateProgress = it }
+                Updater.install(ctx, apk)
+            }.onFailure { updateError = it.message ?: "שגיאה בהורדה" }
+            updateProgress = null
+        }
+    }
+
+    fun dismissUpdate() { update = null; updateError = null }
 
     fun next() { controller?.seekToNextMediaItem() }
     fun previous() { controller?.seekToPreviousMediaItem() }

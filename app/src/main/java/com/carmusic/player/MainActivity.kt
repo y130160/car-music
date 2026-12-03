@@ -67,6 +67,27 @@ fun CarMusicScreen(vm: MusicViewModel) {
         NowPlayingBar(vm)
     }
     if (showSettings) SourcesDialog(vm) { showSettings = false }
+    vm.update?.let { u -> UpdateDialog(vm, u) }
+}
+
+@Composable
+private fun UpdateDialog(vm: MusicViewModel, u: Updater.Update) {
+    val busy = vm.updateProgress != null
+    AlertDialog(
+        onDismissRequest = { if (!busy) vm.dismissUpdate() },
+        title = { Text("יש גרסה חדשה") },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text("גרסה ${u.version} זמינה (מותקנת: ${vm.appVersion}).", fontSize = 17.sp)
+                vm.updateProgress?.let { LinearProgressIndicator(progress = { it }, modifier = Modifier.fillMaxWidth()) }
+                vm.updateError?.let { Text("⚠ $it", color = Color(0xFFFF8A80)) }
+                Text("בפעם הראשונה אנדרואיד יבקש לאשר התקנה מהאפליקציה. מאשרים, חוזרים ולוחצים שוב \"עדכן\".",
+                    color = TextDim, fontSize = 13.sp)
+            }
+        },
+        confirmButton = { Button(onClick = { vm.installUpdate() }, enabled = !busy) { Text(if (busy) "מוריד..." else "עדכן עכשיו") } },
+        dismissButton = { TextButton(onClick = { vm.dismissUpdate() }, enabled = !busy) { Text("אחר כך") } }
+    )
 }
 
 @Composable
@@ -217,7 +238,7 @@ private fun SourcesDialog(vm: MusicViewModel, onClose: () -> Unit) {
         title = { Text("מקורות שירים") },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Text("כל חשבון דרייב או Cloudflare = קישור מרכזי אחד.", color = TextDim, fontSize = 14.sp)
+                Text("כל חשבון דרייב או Cloudflare = קישור מרכזי אחד.  (גרסה ${vm.appVersion})", color = TextDim, fontSize = 14.sp)
                 vm.sources.forEach { s ->
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Column(Modifier.weight(1f)) {
