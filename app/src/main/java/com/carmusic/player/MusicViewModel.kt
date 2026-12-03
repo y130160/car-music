@@ -29,6 +29,11 @@ class MusicViewModel(app: Application) : AndroidViewModel(app) {
         private set
 
     var query by mutableStateOf("")
+    var showHome by mutableStateOf(true)
+    var recentIds by mutableStateOf(library.loadRecent())
+        private set
+    var playCounts by mutableStateOf(library.loadCounts())
+        private set
     var category by mutableStateOf<String?>(null)
 
     // מצב הנגן
@@ -90,7 +95,12 @@ class MusicViewModel(app: Application) : AndroidViewModel(app) {
                 override fun onIsPlayingChanged(playing: Boolean) { isPlaying = playing }
                 override fun onMediaItemTransition(item: MediaItem?, reason: Int) {
                     currentId = item?.mediaId
-                    item?.mediaId?.let { library.lastSongId = it }
+                    item?.mediaId?.let {
+                        library.lastSongId = it
+                        val (r, c) = library.recordPlay(it)
+                        recentIds = r
+                        playCounts = c
+                    }
                 }
                 override fun onShuffleModeEnabledChanged(enabled: Boolean) { shuffle = enabled }
             })
@@ -124,6 +134,39 @@ class MusicViewModel(app: Application) : AndroidViewModel(app) {
         library.saveSources(sources)
         allSongs = allSongs.filter { it.source != s.name }
         refresh()
+    }
+
+    // ---------- נתונים למסך הבית ----------
+    fun songsIn(cats: Collection<String>): List<Song> =
+        allSongs.filter { s -> cats.any { Categories.same(it, s.category) } }
+
+    val recentSongs: List<Song>
+        get() { val byId = allSongs.associateBy { it.id }; return recentIds.mapNotNull { byId[it] } }
+
+    val topSongs: List<Song>
+        get() = allSongs.filter { (playCounts[it.id] ?: 0) > 0 }.sortedByDescending { playCounts[it.id] ?: 0 }.take(30)
+
+    /** קטגוריות לפי קבוצות, רק אלו שיש בהן שירים */
+    val groupedCategories: List<Pair<String, List<String>>>
+        get() {
+            val cats = categories
+            return Categories.groups.map { (g, _) -> g to cats.filter { Categories.groupOf(it) == g } }
+                .filter { it.second.isNotEmpty() }
+        }
+
+    fun selectCategory(c: String?) { category = c; showHome = false }
+    fun goHome() { showHome = true; query = "" }
+
+    /** מנגן רשימה מסוימת (שורה במסך הבית), מהשיר שנבחר או בערבוב */
+    fun playList(list: List<Song>, start: Song? = null, shuffled: Boolean = false) {
+        val c = controller ?: return
+        if (list.isEmpty()) return
+        c.shuffleModeEnabled = shuffled
+        val index = start?.let { s -> list.indexOfFirst { it.id == s.id } }?.takeIf { it >= 0 }
+            ?: if (shuffled) list.indices.random() else 0
+        c.setMediaItems(list.map { it.toMediaItem() }, index, 0L)
+        c.prepare()
+        c.play()
     }
 
     /** מנגן שיר מתוך הרשימה המסוננת הנוכחית; כל הרשימה נכנסת לתור */

@@ -11,6 +11,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -93,7 +94,7 @@ private fun UpdateDialog(vm: MusicViewModel, u: Updater.Update) {
 @Composable
 private fun CategoryPanel(vm: MusicViewModel, onSettings: () -> Unit) {
     Column(
-        Modifier.width(220.dp).fillMaxHeight().background(Panel).padding(12.dp),
+        Modifier.width(230.dp).fillMaxHeight().background(Panel).padding(12.dp),
         verticalArrangement = Arrangement.spacedBy(6.dp)
     ) {
         Text("מוזיקה לרכב", color = Accent, fontSize = 22.sp, fontWeight = FontWeight.Bold,
@@ -101,10 +102,17 @@ private fun CategoryPanel(vm: MusicViewModel, onSettings: () -> Unit) {
         Text("גרסה ${vm.appVersion} ✓", color = TextDim, fontSize = 14.sp,
             modifier = Modifier.padding(bottom = 8.dp, start = 6.dp))
         LazyColumn(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-            item { CategoryChip("הכל (${vm.allSongs.size})", vm.category == null) { vm.category = null } }
-            items(vm.categories) { c ->
-                val n = vm.allSongs.count { it.category == c }
-                CategoryChip("$c ($n)", vm.category == c) { vm.category = c }
+            item { CategoryChip("🏠  בית", vm.showHome) { vm.goHome() } }
+            item { CategoryChip("הכל (${vm.allSongs.size})", !vm.showHome && vm.category == null) { vm.selectCategory(null) } }
+            vm.groupedCategories.forEach { (group, cats) ->
+                item {
+                    Text(group, color = Accent, fontSize = 14.sp, fontWeight = FontWeight.Bold,
+                        modifier = Modifier.padding(top = 10.dp, start = 6.dp))
+                }
+                items(cats) { c ->
+                    val n = vm.allSongs.count { it.category == c }
+                    CategoryChip("$c ($n)", !vm.showHome && vm.category == c) { vm.selectCategory(c) }
+                }
             }
         }
         Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -133,19 +141,25 @@ private fun SongPanel(vm: MusicViewModel, modifier: Modifier) {
     Column(modifier.fillMaxHeight().padding(12.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             OutlinedTextField(
-                value = vm.query, onValueChange = { vm.query = it },
+                value = vm.query, onValueChange = { vm.query = it; if (it.isNotEmpty()) vm.showHome = false },
                 placeholder = { Text("חיפוש שיר או זמר") },
                 leadingIcon = { Icon(Icons.Default.Search, null) },
                 trailingIcon = { if (vm.query.isNotEmpty()) IconButton({ vm.query = "" }) { Icon(Icons.Default.Close, "נקה") } },
                 singleLine = true, modifier = Modifier.weight(1f),
                 textStyle = LocalTextStyle.current.copy(fontSize = 18.sp, color = TextMain)
             )
-            Button(onClick = { vm.playAll(false) }) { Icon(Icons.Default.PlayArrow, null); Text(" נגן הכל", fontSize = 16.sp) }
-            Button(onClick = { vm.playAll(true) }) { Icon(Icons.Default.Shuffle, null); Text(" ערבב", fontSize = 16.sp) }
+            if (!vm.showHome) {
+                Button(onClick = { vm.playAll(false) }) { Icon(Icons.Default.PlayArrow, null); Text(" נגן הכל", fontSize = 16.sp) }
+                Button(onClick = { vm.playAll(true) }) { Icon(Icons.Default.Shuffle, null); Text(" ערבב", fontSize = 16.sp) }
+            }
         }
         if (vm.loading) LinearProgressIndicator(Modifier.fillMaxWidth().padding(top = 6.dp))
         vm.errors.forEach { Text("⚠ $it", color = Color(0xFFFF8A80), fontSize = 13.sp, modifier = Modifier.padding(top = 4.dp)) }
 
+        if (vm.showHome) {
+            HomeScreen(vm)
+            return@Column
+        }
         val list = vm.filtered
         if (list.isEmpty() && !vm.loading) {
             Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
@@ -160,6 +174,88 @@ private fun SongPanel(vm: MusicViewModel, modifier: Modifier) {
                 items(list, key = { it.id }) { s -> SongRow(s, s.id == vm.currentId, vm.isPlaying) { vm.play(s) } }
             }
         }
+    }
+}
+
+/** מסך בית בסגנון זינג: ברכה + תאריך עברי, שבת/עונה, ניגנת לאחרונה, הכי מנוגנים, ושורה לכל קטגוריה */
+@Composable
+private fun HomeScreen(vm: MusicViewModel) {
+    val now = remember { System.currentTimeMillis() }
+    val next = remember { JewishTime.nextHoliday(now) }
+    val seasons = remember { JewishTime.activeSeasons(now) }
+    val shabbat = remember { JewishTime.shabbatMode(now) }
+
+    data class Section(val title: String, val subtitle: String?, val songs: List<Song>)
+    val sections = buildList {
+        when (shabbat) {
+            JewishTime.ShabbatMode.SHABBAT -> add(Section("שבת קודש", "שירי שבת", vm.songsIn(listOf("שבת"))))
+            JewishTime.ShabbatMode.MOTZASH -> add(Section("מוצאי שבת", "מלווה מלכה", vm.songsIn(listOf("מלווה מלכה"))))
+            else -> {}
+        }
+        seasons.forEach { o -> add(Section("מוזיקה עונתית · ${o.holiday.name}", null, vm.songsIn(o.holiday.categories))) }
+        add(Section("ניגנת לאחרונה", null, vm.recentSongs))
+        add(Section("הכי מנוגנים אצלך", null, vm.topSongs))
+        vm.groupedCategories.forEach { (_, cats) -> cats.forEach { c -> add(Section(c, null, vm.songsIn(listOf(c)))) } }
+    }.filter { it.songs.isNotEmpty() }
+
+    LazyColumn(Modifier.fillMaxSize().padding(top = 10.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
+        item {
+            Column {
+                Text(JewishTime.greeting(now), color = TextMain, fontSize = 26.sp, fontWeight = FontWeight.Bold)
+                Text(JewishTime.hebrewDate(now), color = TextDim, fontSize = 16.sp)
+                next?.let { (h, d) ->
+                    Text(
+                        "החג הבא: ${h.name} · " + when (d) { 0 -> "היום"; 1 -> "מחר"; 2 -> "בעוד יומיים"; else -> "בעוד $d ימים" },
+                        color = Accent, fontSize = 15.sp, modifier = Modifier.padding(top = 2.dp)
+                    )
+                }
+            }
+        }
+        if (sections.isEmpty()) item {
+            Text(
+                if (vm.sources.isEmpty()) "אין עדיין מקורות. לחץ על ⚙ והוסף קישור מרכזי." else "אין עדיין שירים",
+                color = TextDim, fontSize = 18.sp
+            )
+        }
+        items(sections, key = { it.title }) { sec ->
+            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Column(Modifier.weight(1f)) {
+                        Text(sec.title, color = TextMain, fontSize = 20.sp, fontWeight = FontWeight.Bold)
+                        Text((sec.subtitle?.let { "$it · " } ?: "") + "${sec.songs.size} שירים", color = TextDim, fontSize = 13.sp)
+                    }
+                    TextButton(onClick = { vm.playList(sec.songs, shuffled = true) }) {
+                        Icon(Icons.Default.Shuffle, null, tint = Accent); Text(" ערבב", color = Accent)
+                    }
+                    TextButton(onClick = { vm.playList(sec.songs) }) {
+                        Icon(Icons.Default.PlayArrow, null, tint = Accent); Text(" נגן", color = Accent)
+                    }
+                }
+                LazyRow(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    items(sec.songs.take(30), key = { it.id }) { s ->
+                        SongCard(s, s.id == vm.currentId) { vm.playList(sec.songs, start = s) }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun SongCard(s: Song, isCurrent: Boolean, onClick: () -> Unit) {
+    Column(
+        Modifier.width(170.dp).clip(RoundedCornerShape(14.dp))
+            .background(if (isCurrent) Accent.copy(alpha = 0.25f) else PanelHi)
+            .clickable(onClick = onClick).padding(12.dp)
+    ) {
+        Box(
+            Modifier.fillMaxWidth().height(70.dp).clip(RoundedCornerShape(10.dp)).background(Panel),
+            contentAlignment = Alignment.Center
+        ) { Icon(Icons.Default.MusicNote, null, tint = Accent, modifier = Modifier.size(34.dp)) }
+        Spacer(Modifier.height(8.dp))
+        Text(s.title, color = if (isCurrent) Accent else TextMain, fontSize = 16.sp, fontWeight = FontWeight.Bold,
+            maxLines = 1, overflow = TextOverflow.Ellipsis)
+        Text(s.artist.ifBlank { s.category }, color = TextDim, fontSize = 13.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
     }
 }
 

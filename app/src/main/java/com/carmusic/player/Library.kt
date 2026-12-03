@@ -59,6 +59,24 @@ class Library(context: Context) {
         prefs.edit().putString("songs_cache", arr.toString()).apply()
     }
 
+    // ---------- היסטוריית ניגון (לשורות "ניגנת לאחרונה" ו"הכי מנוגנים") ----------
+    fun loadRecent(): List<String> =
+        prefs.getString("recent", "")!!.split('\n').filter { it.isNotBlank() }
+
+    fun loadCounts(): Map<String, Int> = runCatching {
+        val o = JSONObject(prefs.getString("counts", "{}")!!)
+        o.keys().asSequence().associateWith { o.getInt(it) }
+    }.getOrDefault(emptyMap())
+
+    fun recordPlay(id: String): Pair<List<String>, Map<String, Int>> {
+        val recent = (listOf(id) + loadRecent().filter { it != id }).take(40)
+        val counts = loadCounts().toMutableMap().apply { this[id] = (this[id] ?: 0) + 1 }
+        val o = JSONObject()
+        counts.entries.sortedByDescending { it.value }.take(300).forEach { o.put(it.key, it.value) }
+        prefs.edit().putString("recent", recent.joinToString("\n")).putString("counts", o.toString()).apply()
+        return recent to counts
+    }
+
     var lastSongId: String?
         get() = prefs.getString("last_song", null)
         set(v) { prefs.edit().putString("last_song", v).apply() }
